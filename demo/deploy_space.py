@@ -43,7 +43,7 @@ fear, happy, neutral, sad). The model is emotion2vec+ base, a speech model pretr
 amounts of real speech, so it works on voices it has never heard. Everything runs in your browser;
 the audio never leaves your device. The first visit downloads the model (about 117 MB).
 
-Source code and the research behind it: https://github.com/avishi1416/Resona
+Source code and the research behind it: https://github.com/avishi1416/Resona-Emotion
 """
 
 
