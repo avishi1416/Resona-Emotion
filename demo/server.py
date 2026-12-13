@@ -24,11 +24,13 @@ from fastapi.staticfiles import StaticFiles
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))  # so "demo" and "resona" (for Grad-CAM) can be imported
-from demo.features import SR, prepare  # noqa: E402
+from demo.features import SR, prepare, prepare_wav  # noqa: E402
 
 MODEL_DIR = Path(os.environ.get("RESONA_MODEL_DIR", HERE / "model"))
 EMOTIONS = ["anger", "disgust", "fear", "happy", "neutral", "sad"]
 MAX_SECONDS = 30
+E2V_MODEL = "emotion2vec/emotion2vec_plus_base"
+E2V_LABELS = ["angry", "disgusted", "fearful", "happy", "neutral", "sad"]  # same order as EMOTIONS
 
 app = FastAPI(title="Resona")
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
@@ -42,6 +44,23 @@ class Model:
         self.mel_fb = np.load(d / "mel_fb.npy")
         self.device, self.backend, self.run = self._backend(d)
         self.torch_cnn = self._torch_cnn(d)
+        self.e2v = self._emotion2vec()  # preferred: handles new voices far better than the CNN
+        if self.e2v is not None:
+            self.device, self.backend = "CPU", "emotion2vec+ base (pytorch-cpu)"
+
+    @staticmethod
+    def _emotion2vec():
+        """emotion2vec+ base (pretrained on ~40k h of emotional speech, raw waveform in), or None if
+        funasr is not installed or RESONA_MODEL=cnn."""
+        if os.environ.get("RESONA_MODEL", "emotion2vec") != "emotion2vec":
+            return None
+        try:
+            from resona import features  # noqa: F401  (soxr stand-in on machines that block its DLL)
+            from funasr import AutoModel
+            return AutoModel(model=E2V_MODEL, hub="hf", disable_update=True, log_level="ERROR")
+        except Exception as e:
+            print(f"emotion2vec+ unavailable ({e}); using the CNN")
+            return None
 
     @staticmethod
     def _backend(d):
@@ -85,7 +104,15 @@ class Model:
             return None
 
     def predict(self, audio):
-        """Calibrated prediction (see demo.features.prepare): no voice -> 422."""
+        """Calibrated prediction (see demo.features.prepare / prepare_wav): no voice -> 422."""
+        if self.e2v is not None:
+            y = prepare_wav(audio)
+            if y is None:
+                raise HTTPException(422, "No voice detected. Speak closer to the microphone.")
+            r = self.e2v.generate(y, granularity="utterance", extract_embedding=False, disable_pbar=True)[0]
+            scores = dict(zip((lab.split("/")[-1] for lab in r["labels"]), r["scores"]))
+            p = np.array([scores[k] for k in E2V_LABELS])  # its other classes (surprised, other, ...) are dropped
+            return p / p.sum(), 1, None
         X = prepare(audio, self.mel_fb, self.stats)
         if X is None:
             raise HTTPException(422, "No voice detected. Speak closer to the microphone.")
@@ -142,7 +169,7 @@ def index():
 def info():
     try:
         m = get_model()
-        return {"device": m.device, "backend": m.backend, "gradcam": m.torch_cnn is not None}
+        return {"device": m.device, "backend": m.backend, "gradcam": m.e2v is None and m.torch_cnn is not None}
     except HTTPException as e:
         return {"device": None, "backend": None, "error": e.detail}
 

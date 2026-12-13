@@ -61,3 +61,26 @@ def prepare(y, mel_fb, stats):
     wins = [w * 10 ** (gain_db / 20) for w, r in zip(wins, rms) if r >= rms.max() * SILENT_RATIO]
     X = np.stack([log_mel(w, mel_fb) for w in wins])
     return ((X - stats[0][:, None]) / stats[1][:, None]).astype(np.float32)[:, None]
+
+
+# ---- emotion2vec+ demo model: raw waveform input ----
+SSL_MIN_RMS = 0.003     # loudest 25 ms frame quieter than this (about -50 dBFS) -> "no voice"
+SSL_TARGET_RMS = 0.05   # speech is scaled to this level before the encoder
+SSL_MAX_SECONDS = 30
+
+
+def prepare_wav(y):
+    """Trim leading/trailing silence and scale the speech to a fixed level. None if there is no voice.
+    Used by the server and ported to static/browser_model.js."""
+    y = np.asarray(y, dtype=np.float32)[:SSL_MAX_SECONDS * SR]
+    n = 400  # 25 ms frames
+    frames = y[:len(y) // n * n].reshape(-1, n)
+    if len(frames) == 0:
+        return None
+    rms = np.sqrt((frames ** 2).mean(1))
+    if rms.max() < SSL_MIN_RMS:
+        return None
+    voiced = np.where(rms > rms.max() * 0.03)[0]  # within -30 dB of the loudest frame
+    y = y[max(0, (voiced[0] - 4) * n):min(len(y), (voiced[-1] + 5) * n)]
+    speech = frames[voiced]
+    return (y * SSL_TARGET_RMS / np.sqrt((speech ** 2).mean())).astype(np.float32)

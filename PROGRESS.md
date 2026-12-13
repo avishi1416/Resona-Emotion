@@ -32,3 +32,10 @@
 1. Run `notebooks/resona_kaggle.ipynb` on Kaggle (see README "Run the experiments on Kaggle").
 2. Unzip `resona_outputs.zip` into the repo root (fills RESULTS.md, results/, export/), commit RESULTS.md and results/.
 3. Copy `export/*` into `demo/model/` and run the demo.
+
+## Demo model switched to emotion2vec+ (2026-12-13): done
+- The fine-tuned CNN still misread real voices (happy song -> sad/fear). Tried WavLM + trained head (too slow on CPU) and ResNet18 (dropped: spectrogram image model); both removed.
+- Now: emotion2vec+ base (pretrained, raw waveform, no spectrogram). Test actors: clean 88.1, simulated mic 54.4, continuous speech through mic 51.2 UAR (CNN: 59.9 / 51.6). Unsure -> neutral; fear is weak (often sad). CREMA-D may be in its training data, so clean score is not comparable with the research models.
+- Server uses it by default (`RESONA_MODEL=cnn` for the CNN). Browser: `demo/export_e2v.py` -> int8 ONNX (MatMul/Gemm only, 117 MB, 25/25 agreement). `prepare_wav` trims silence + fixed loudness; browser noise suppression/auto-gain off.
+- New Space: https://avishimehrotra-resona-emotion.static.hf.space (old CNN Space: avishimehrotra/resona).
+- Fix (same day): the live page froze in Chrome (single-threaded WASM on the main thread). Added Space `custom_headers` (COOP/COEP -> multi-threaded WASM) and `ort.env.wasm.proxy` (worker). 10 s recording: 20.3 s frozen -> 2.6 s, page responsive. Verified on the live Space.

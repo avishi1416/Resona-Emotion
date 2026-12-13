@@ -8,6 +8,10 @@ using the fake examples, I throw away the ones a classifier does not clearly rec
 intended emotion ("confidence filtering"). Every test uses speakers the models never heard, plus
 a second dataset recorded in a different studio.
 
+For the live demo I use a different model, **emotion2vec+**. My research models were trained on
+91 studio actors and failed on real laptop microphones, while emotion2vec+ is pretrained on far
+more speech and holds up much better (section 12b).
+
 ## 2. Data
 
 **CREMA-D**: 91 actors and about 7,400 clips. Each actor reads 12 sentences in 6 emotions.
@@ -218,7 +222,52 @@ same-energy, the model has learned arousal well but not finer differences such a
 - The demo cuts recordings of up to 30 s into 3-second windows, the same size as training. It
   classifies each window and averages the probabilities.
 
-## 13. 25 likely viva questions
+## 12b. The live demo model: emotion2vec+
+
+**The problem.** The research CNN in the first demo said "disgust" for almost every real voice,
+and "sad" or "fear" for a happy song. I tested why by passing the unseen test actors' clips through
+a laptop-microphone simulator (room echo, cheap-mic band limits, background noise, random volume):
+
+- room echo pushed answers to disgust (104 of 252 clips),
+- noise pushed answers to sad and fear,
+- the browser's noise suppression and auto-volume changed the voice further, and
+- the model had only heard 91 actors in one studio. This is the same domain shift as RAVDESS.
+
+**What I tried** (UAR on the 14 unseen test actors, clean / through simulated mic):
+
+| Approach | Clean | Simulated mic |
+|---|---|---|
+| Research CNN | 46.0 | 29.0 |
+| CNN fine-tuned on mic-simulated audio (`resona/robust_demo.py`) | 59.9 | 51.6 |
+| **emotion2vec+ base** (pretrained, used in the demo) | **88.1** | **54.4** |
+
+ResNet18 (an image model on spectrograms) and WavLM with a trained head were also tried and dropped.
+
+**What emotion2vec+ is.** A self-supervised Transformer in the data2vec style. Self-supervised
+means it first learned from a very large amount of unlabelled speech, by predicting hidden parts
+of the audio from the rest. Its authors then fine-tuned it to classify emotions on a large, varied
+emotional-speech collection. It reads the raw 16 kHz waveform (a convolutional front end turns it
+into frames, then Transformer layers). I average its frame outputs over the clip and take the
+scores for my six emotions.
+
+**Why it works better.** It has heard far more speakers, microphones and rooms. For real-world
+voices, the amount and variety of training data mattered more than the model design.
+
+**Demo details.**
+- Clean-up before the model (`prepare_wav`): trim leading and trailing silence, scale the speech
+  to a fixed loudness, and say "No voice detected" if it is too quiet.
+- The browser's noise suppression, echo cancellation and auto-gain are switched off.
+- For the public site it is exported to ONNX with 8-bit weights on the matrix multiplications
+  only (117 MB). It runs in the visitor's browser with ONNX Runtime Web and gave the same answer
+  as the original on 25 of 25 test clips. Quantising the convolutions too changed the answers,
+  so they stay in full precision.
+- Weaknesses: fear is often read as sad through a microphone (19% recall). When unsure, it tends
+  to say neutral.
+
+**Caveat.** I could not confirm that CREMA-D was left out of its training data. Its clean CREMA-D
+score may therefore be flattering, and I do not compare it with the research models as if it were.
+
+## 13. 30 likely viva questions
 
 1. **Why split by actor rather than randomly?** A random split puts the same voices in train and
    test. The model can then recognise the speaker, not the emotion, and scores look better than
@@ -282,3 +331,20 @@ same-energy, the model has learned arousal well but not finer differences such a
     is not available.
 25. **What would you do next?** Diffusion models for better synthetic data, Hindi and other
     Indian-language datasets, and tracking emotion over time in long calls instead of averaging.
+26. **Why does the live demo use emotion2vec+ instead of your own models?** My models only heard
+    91 studio actors and failed on real laptop microphones (room echo made the CNN say "disgust").
+    emotion2vec+ is pretrained on far more speech. On test actors through a simulated laptop mic it
+    scores 54.4% UAR, against 29.0% for the research CNN and 51.6% for the CNN fine-tuned on
+    mic-like audio. The research question (does filtered GAN data help?) is answered with my own models.
+27. **Isn't 88% on CREMA-D suspicious?** Possibly. emotion2vec+ was fine-tuned on a large mix of
+    emotion datasets, and I could not confirm CREMA-D was excluded. That is why I treat the
+    simulated-mic score and real voices as the fair test, not the clean CREMA-D score.
+28. **What does self-supervised pretraining mean?** The model first learns from unlabelled audio,
+    by predicting masked parts of the speech from the rest. It learns general voice features
+    without needing emotion labels. A small labelled set is then enough to fine-tune it for emotions.
+29. **Your Q3 answer says raw-waveform models need much more data. Isn't that a contradiction?**
+    No, it is the same point. Training a raw-waveform model from scratch on 5,000 clips does not
+    work. emotion2vec+ works because someone else already trained it on huge amounts of speech.
+30. **How does the model run in the browser?** It is exported to ONNX, with 8-bit weights for the
+    matrix multiplications, and run by ONNX Runtime Web (WebAssembly). The page is a free static
+    Hugging Face Space. The audio never leaves the visitor's device, and no server is needed.

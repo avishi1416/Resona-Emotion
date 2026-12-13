@@ -43,7 +43,10 @@ function setSteps(state) {  // state: {capture: "done"|"active"|"", ...}
 
 // Static build (Hugging Face static Space): the model runs in the browser, see browser_model.js.
 const BROWSER = typeof window.ResonaBrowser !== "undefined";
-if (BROWSER) setDevice("BROWSER");
+if (BROWSER) {
+  setDevice("LOADING MODEL…");
+  window.ResonaBrowser.warmup().then(() => setDevice("BROWSER"), () => setDevice("MODEL FAILED TO LOAD"));
+}
 else fetch("/api/info").then((r) => r.json()).then((i) => setDevice(i.device)).catch(() => {});
 function setDevice(d) {
   $("deviceText").textContent = d || "NO MODEL";
@@ -74,7 +77,7 @@ async function start() {
   $("error").textContent = "";
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
   } catch (e) {
     $("error").textContent = "Microphone access was blocked. Allow it in the browser and try again.";
     return;

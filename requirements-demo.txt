@@ -5,4 +5,6 @@ numpy
 onnxruntime
 # Snapdragon NPU (Windows on Arm): replace "onnxruntime" above with "onnxruntime-qnn"
 # (ARM64 Python 3.11 wheels; do not install both packages in the same environment).
-# Optional, enables panel 04 (Grad-CAM): torch  (CPU build is enough)
+# Default model, emotion2vec+ (without these the server falls back to the CNN):
+#   torch funasr omegaconf hydra-core kaldiio torch_complex jaconv jamo sentencepiece tensorboardX pytorch_wpe editdistance
+# Optional with RESONA_MODEL=cnn, enables panel 04 (Grad-CAM): torch  (CPU build is enough)

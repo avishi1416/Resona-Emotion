@@ -86,6 +86,37 @@
     });
   }
 
+  // emotion2vec+ model (resona_ssl.onnx, demo/export_e2v.py): port of demo/features.prepare_wav. Trim silence, fixed speech level.
+  const SSL_MIN_RMS = 0.003, SSL_TARGET_RMS = 0.05, SSL_MAX = 30 * SR;
+  function prepareWav(y) {
+    y = y.subarray(0, SSL_MAX);
+    const n = 400, nf = Math.floor(y.length / n);
+    if (nf === 0) return null;
+    const r = new Float64Array(nf);
+    for (let f = 0; f < nf; f++) { let s = 0; for (let i = f * n; i < (f + 1) * n; i++) s += y[i] * y[i]; r[f] = Math.sqrt(s / n); }
+    let rmax = 0; for (const v of r) if (v > rmax) rmax = v;
+    if (rmax < SSL_MIN_RMS) return null;
+    const voiced = []; r.forEach((v, f) => { if (v > rmax * 0.03) voiced.push(f); });
+    let e = 0; for (const f of voiced) for (let i = f * n; i < (f + 1) * n; i++) e += y[i] * y[i];
+    const g = SSL_TARGET_RMS / Math.sqrt(e / (voiced.length * n));
+    const a = Math.max(0, (voiced[0] - 4) * n), b = Math.min(y.length, (voiced[voiced.length - 1] + 5) * n);
+    return Float32Array.from(y.subarray(a, b), (v) => v * g);
+  }
+
+  let sslP = null;  // started on page load by warmup(): the model is ~117 MB
+  const sslSession = () => (sslP = sslP || ort.InferenceSession.create("model/resona_ssl.onnx", { executionProviders: ["wasm"] }));
+  async function predictSSL(pcm16k) {
+    const ssl = await sslSession();
+    const t0 = performance.now();
+    const x = prepareWav(pcm16k);
+    if (!x) throw new Error("No voice detected. Speak closer to the microphone.");
+    const l = Array.from((await ssl.run({ wav: new ort.Tensor("float32", x, [1, x.length]) })).logits.data);
+    const mx = Math.max(...l), e = l.map((v) => Math.exp(v - mx)), s = e.reduce((a, b) => a + b), probs = e.map((v) => v / s);
+    const top = probs.indexOf(Math.max(...probs));
+    return { probs: Object.fromEntries(EMOTIONS.map((em, i) => [em, probs[i]])), top: EMOTIONS[top], confidence: probs[top],
+      windows: 1, gradcam: null, device: "BROWSER", latency_ms: performance.now() - t0 };
+  }
+
   let assets = null;
   async function load(base) {
     const f32 = async (p) => new Float32Array(await (await fetch(base + p)).arrayBuffer());
@@ -96,6 +127,7 @@
 
   // Same response shape as POST /predict (no Grad-CAM in the browser).
   async function predict(pcm16k) {
+    if (typeof window !== "undefined" && window.RESONA_SSL) return predictSSL(pcm16k);
     assets = assets || await load("model/");
     const t0 = performance.now();
     const X = prepare(pcm16k, assets.melFb, assets.stats);
@@ -111,6 +143,7 @@
       windows: X.length, gradcam: null, device: "BROWSER", latency_ms: performance.now() - t0 };
   }
 
-  const api = { prepare, logMel, predict };
+  const warmup = () => (typeof window !== "undefined" && window.RESONA_SSL ? sslSession() : Promise.resolve());
+  const api = { prepare, prepareWav, logMel, predict, warmup };
   if (typeof module !== "undefined") module.exports = api; else window.ResonaBrowser = api;
 })();

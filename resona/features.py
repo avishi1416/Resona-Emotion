@@ -13,7 +13,10 @@ try:
 except ImportError:
     # shortcut: some Windows PCs block soxr's DLL (Smart App Control). We resample with scipy's
     # polyphase filter instead, so an empty stand-in module is enough for librosa to import.
+    # It needs a __spec__ because transformers probes it with importlib.util.find_spec.
+    import importlib.machinery
     sys.modules["soxr"] = types.ModuleType("soxr")
+    sys.modules["soxr"].__spec__ = importlib.machinery.ModuleSpec("soxr", None)
 import librosa
 
 from . import config as C

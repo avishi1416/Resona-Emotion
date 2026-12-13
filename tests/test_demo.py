@@ -37,6 +37,7 @@ def test_predict_endpoint(tmp_path):
     from demo.make_dummy_model import make
     make(tmp_path)
     os.environ["RESONA_MODEL_DIR"] = str(tmp_path)
+    os.environ["RESONA_MODEL"] = "cnn"  # this test checks the CNN path with a dummy model
     import demo.server as server
     server = importlib.reload(server)  # pick up the model dir
     client = TestClient(server.app)
@@ -102,3 +103,23 @@ def test_browser_features_match_python(tmp_path):
                           str(tmp_path / "in.json")], capture_output=True, text=True, check=True).stdout
     ref = D.prepare(y, mel_fb, stats)[:, 0].reshape(len(json.loads(out)), -1)
     assert np.abs(np.array(json.loads(out)) - ref).max() < 1e-3
+
+
+@pytest.mark.skipif(__import__("shutil").which("node") is None, reason="node not installed")
+def test_browser_prepare_wav_matches_python(tmp_path):
+    """JavaScript prepareWav() (WavLM model input) must equal demo/features.prepare_wav."""
+    import json
+    import subprocess
+    rng = np.random.default_rng(1)
+    t = np.arange(16000 * 3) / 16000
+    y = (0.3 * np.sin(2 * np.pi * 200 * t) * ((t > 0.7) & (t < 2.2)) + 0.002 * rng.standard_normal(len(t))).astype(np.float32)
+    (tmp_path / "in.json").write_text(json.dumps({"y": y.tolist()}))
+    js = ("const m=require(process.argv[1]),d=require(process.argv[2]);"
+          "console.log(JSON.stringify(Array.from(m.prepareWav(Float32Array.from(d.y)))))")
+    out = subprocess.run(["node", "-e", js, str(D.__file__).replace("features.py", "static/browser_model.js"),
+                          str(tmp_path / "in.json")], capture_output=True, text=True, check=True).stdout
+    ref = D.prepare_wav(y)
+    got = np.array(json.loads(out))
+    assert got.shape == ref.shape and len(ref) < len(y)  # silence was trimmed
+    assert np.abs(got - ref).max() < 1e-5
+    assert D.prepare_wav(np.zeros(16000, np.float32)) is None
